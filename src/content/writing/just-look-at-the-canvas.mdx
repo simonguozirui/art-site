@@ -1,0 +1,53 @@
+---
+title: "Just look at the canvas!"
+date: 2026-06-10
+location: "London"
+summary: "Lorem ipsum dolor sit amet — placeholder note while the real text is written."
+cover: "https://picsum.photos/seed/canvas/1200/800"
+draft: false
+---
+
+import Figure from "../../components/Figure.astro";
+import Gallery from "../../components/Gallery.astro";
+
+Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nemo enim ipsam
+voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia
+consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt.
+
+<Figure
+  src="https://picsum.photos/seed/canvas-wide/1600/900"
+  caption="A wide figure — breaks out past the text column."
+  wide
+/>
+
+Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur,
+adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et
+dolore magnam aliquam quaerat voluptatem.
+
+<Gallery
+  cols={4}
+  images={[
+    { src: "https://picsum.photos/seed/g1/600", alt: "" },
+    { src: "https://picsum.photos/seed/g2/600", alt: "" },
+    { src: "https://picsum.photos/seed/g3/600", alt: "" },
+    { src: "https://picsum.photos/seed/g4/600", caption: "four in a row" },
+  ]}
+/>
+
+Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit
+laboriosam, nisi ut aliquid ex ea commodi consequatur. A two-up pair, kept to
+the text width:
+
+<Gallery
+  cols={2}
+  wide={false}
+  ratio="4/5"
+  images={[
+    { src: "https://picsum.photos/seed/p1/800/1000", alt: "" },
+    { src: "https://picsum.photos/seed/p2/800/1000", alt: "" },
+  ]}
+/>
+
+Et harum quidem rerum facilis est et expedita distinctio. Nam libero tempore, cum
+soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime
+placeat facere possimus.

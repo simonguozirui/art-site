@@ -1,0 +1,136 @@
+---
+import "@fontsource/spectral/400.css";
+import "@fontsource/spectral/400-italic.css";
+import "@fontsource-variable/inter";
+import "@fontsource/spline-sans-mono/400.css";
+import "../styles/global.css";
+import { ClientRouter } from "astro:transitions";
+
+interface Props {
+  title: string;
+  description?: string;
+  /** social-share image — absolute or /public path; falls back to /og.png */
+  image?: string;
+  /** quiet pages (about, blog) get no substrate behind them */
+  current?: "work" | "about" | "blog" | "bits";
+}
+const {
+  title,
+  description = "A practice at the seam of line and system — drawings that keep redrawing themselves.",
+  image = "/og.png",
+  current,
+} = Astro.props;
+
+// Astro.site comes from `site` in astro.config; canonical + OG need it absolute.
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const ogImage = new URL(image, Astro.site).href;
+const nav = [
+  { href: "/", label: "Work", key: "work" },
+  { href: "/bits", label: "Bits", key: "bits" },
+  { href: "/about", label: "About", key: "about" },
+  { href: "/blog", label: "Blog", key: "blog" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#eceae3" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="simon.scribbles" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <ClientRouter />
+  </head>
+  <body>
+    <header class="chrome">
+      <a class="mark" href="/">simon.scribbles</a>
+      <nav>
+        {
+          nav.map((n) => (
+            <a href={n.href} aria-current={current === n.key ? "page" : undefined}>
+              {n.label}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+
+    <slot />
+
+    <script>
+      // pure-CSS scroll reveal, gated behind reduced-motion in global.css
+      function wireReveals() {
+        const els = document.querySelectorAll<HTMLElement>(".reveal");
+        if (!("IntersectionObserver" in window) || els.length === 0) return;
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              if (e.isIntersecting) {
+                e.target.classList.add("is-in");
+                io.unobserve(e.target);
+              }
+            }
+          },
+          { threshold: 0.15, rootMargin: "0px 0px -8% 0px" }
+        );
+        els.forEach((el) => io.observe(el));
+      }
+      wireReveals();
+      document.addEventListener("astro:page-load", wireReveals);
+    </script>
+  </body>
+</html>
+
+<style>
+  .chrome {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 22px var(--edge);
+    mix-blend-mode: multiply; /* sits over the line field without a box */
+  }
+  .chrome .mark {
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+    text-decoration: none;
+  }
+  .chrome nav {
+    display: flex;
+    gap: 18px;
+  }
+  .chrome nav a {
+    font-size: 13px;
+    color: var(--color-ink-faint);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+  .chrome nav a:hover,
+  .chrome nav a[aria-current="page"] {
+    color: var(--color-ink);
+  }
+</style>

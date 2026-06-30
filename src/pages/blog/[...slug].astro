@@ -1,0 +1,102 @@
+---
+import { getCollection, render } from "astro:content";
+import Base from "../../layouts/Base.astro";
+
+export async function getStaticPaths() {
+  const posts = await getCollection("writing");
+  return posts.map((p) => ({ params: { slug: p.id }, props: { entry: p } }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+const fmt = (date: Date) =>
+  date.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+---
+
+<Base title={`${entry.data.title} — simon.scribbles`} description={entry.data.summary} image={entry.data.cover} current="blog">
+  <article class="post">
+    <a class="back" href="/blog">← field notes</a>
+    <p class="date num">
+      {fmt(d.date)}
+      {d.location && <span class="loc"> · {d.location}</span>}
+      {d.draft && <span class="wip"> · in progress</span>}
+    </p>
+    <h1>{d.title}</h1>
+    {
+      entry.data.cover && (
+        <figure class="hero">
+          <img src={entry.data.cover} alt="" />
+        </figure>
+      )
+    }
+    <div class="body">
+      <Content />
+    </div>
+  </article>
+</Base>
+
+<style>
+  .post {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: clamp(120px, 18vh, 180px) var(--edge) 100px;
+  }
+  .back {
+    display: inline-block;
+    font-size: 13px;
+    color: var(--color-ink-faint);
+    text-decoration: none;
+    margin-bottom: 28px;
+  }
+  .back:hover {
+    color: var(--color-ink);
+  }
+  .date {
+    color: var(--color-ink-faint);
+    margin: 0 0 8px;
+  }
+  .loc {
+    color: var(--color-ink-faint);
+  }
+  .wip {
+    color: var(--color-ink-faint);
+    font-style: italic;
+  }
+  .post h1 {
+    font-family: var(--font-voice);
+    font-weight: 400;
+    font-size: clamp(26px, 4vw, 34px);
+    margin: 0;
+  }
+  .hero {
+    margin: 28px 0 0;
+    aspect-ratio: 3 / 2;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .hero img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .body {
+    margin-top: 32px;
+    font-size: clamp(17px, 1.4vw, 19px);
+    line-height: 1.8;
+    color: var(--color-ink-soft);
+  }
+  .body :global(p) {
+    margin: 0 0 18px;
+  }
+  .body :global(em) {
+    color: var(--color-ink);
+  }
+</style>

@@ -1,0 +1,49 @@
+---
+/*
+  Figure.astro — a single image embedded inside an article body.
+  Use inside .mdx posts:
+
+    import Figure from "../../components/Figure.astro";
+    <Figure src="/foo.jpg" caption="a line, given away" />
+    <Figure src="/foo.jpg" wide />   // breaks out wider than the text column
+
+  `wide` lets the image extend past the reading measure for impact.
+*/
+interface Props {
+  src: string;
+  alt?: string;
+  caption?: string;
+  wide?: boolean;
+}
+const { src, alt = "", caption, wide = false } = Astro.props;
+---
+
+<figure class:list={["figure", { wide }]}>
+  <img src={src} alt={alt} loading="lazy" />
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+  .figure {
+    margin: 40px 0;
+  }
+  .figure img {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 4px;
+  }
+  figcaption {
+    margin-top: 10px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-ink-faint);
+  }
+  /* break out of the narrow text column, centred on the page */
+  .figure.wide {
+    width: min(1040px, calc(100vw - 2 * var(--edge)));
+    margin-inline: calc(50% - min(1040px, calc(100vw - 2 * var(--edge))) / 2);
+  }
+</style>

@@ -1,0 +1,366 @@
+---
+/*
+  ScribbleField.astro — the hero substrate, rebuilt.
+
+  A hand-drawn scribble draws itself on (handwriting style), then
+  quantizes into pixels wherever a pointer touches it: line → system,
+  scribble → screen. It rests as a finished drawing (no aimless drift).
+
+  - move the pointer over it  → the stroke nearby breaks into pixels
+  - click / tap anywhere      → redraw the next subject (alternates)
+
+  Respects prefers-reduced-motion: draws the final figure, still, no loop.
+  Subjects live in DRAWINGS below — add more by pushing {w,h,strokes}.
+*/
+interface Props {
+  ink?: string; // "r,g,b" — the graphite line
+  pixel?: string; // "r,g,b" — the screen's mark
+  grid?: number; // pixel-block size
+  class?: string;
+}
+const {
+  ink = "35,32,28",
+  pixel = "200,100,58",
+  grid = 6,
+  class: className = "",
+} = Astro.props;
+---
+
+<canvas
+  class:list={["scribble-field", className]}
+  data-scribble
+  data-ink={ink}
+  data-pixel={pixel}
+  data-grid={grid}
+  aria-hidden="true"></canvas>
+
+<style>
+  .scribble-field {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    touch-action: pan-y; /* let the page still scroll on touch */
+  }
+</style>
+
+<script>
+  type Pt = { x: number; y: number; q: number; t: number };
+  // flow = the direction the drawing fills in along, e.g. [0,1] top→bottom,
+  // [1,0] left→right, [1,1] down-diagonal. Defaults to a gentle top-down.
+  type Drawing = { w: number; h: number; flow?: number[]; strokes: number[][][] };
+
+  // ── drawing helpers (author shapes in each drawing's own coords) ──
+  const circle = (cx: number, cy: number, r: number, seg = 40): number[][] => {
+    const p: number[][] = [];
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      p.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+    return p;
+  };
+  const ellipse = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    rot = 0,
+    seg = 40
+  ): number[][] => {
+    const p: number[][] = [];
+    const c = Math.cos(rot),
+      s = Math.sin(rot);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const x = Math.cos(a) * rx,
+        y = Math.sin(a) * ry;
+      p.push([cx + x * c - y * s, cy + x * s + y * c]);
+    }
+    return p;
+  };
+  // a downward arc (smile / door top) from x0..x1 at baseline y, bulging by b
+  const arc = (
+    x0: number,
+    x1: number,
+    y: number,
+    b: number,
+    seg = 16
+  ): number[][] => {
+    const p: number[][] = [];
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg;
+      p.push([x0 + (x1 - x0) * t, y + Math.sin(t * Math.PI) * b]);
+    }
+    return p;
+  };
+
+  // ── the subjects — things Simon draws often ──────────────────────
+  const DRAWINGS: Drawing[] = [
+    // classic Macintosh — fills top-down, screen before base
+    {
+      w: 100,
+      h: 124,
+      flow: [0.15, 1],
+      strokes: [
+        [[16, 10], [84, 10], [84, 116], [16, 116], [16, 10]], // body
+        [[26, 22], [74, 22], [74, 66], [26, 66], [26, 22]], // screen
+        circle(43, 40, 1.7, 12), // left eye
+        circle(57, 40, 1.7, 12), // right eye
+        arc(43, 57, 47, 7), // happy-mac smile
+        [[40, 80], [60, 80]], // disk slot
+        [[30, 96], [70, 96]],
+        [[30, 102], [70, 102]],
+        [[30, 108], [70, 108]],
+      ],
+    },
+    // a little church — rises from the cross down, then settles to the ground
+    {
+      w: 100,
+      h: 124,
+      flow: [0.2, 1],
+      strokes: [
+        [[14, 44], [30, 44], [30, 114], [14, 114]], // tower
+        [[14, 44], [22, 26], [30, 44]], // tower roof
+        [[22, 26], [22, 16]], // cross stem
+        [[18, 20], [26, 20]], // cross arm
+        [[30, 64], [82, 64], [82, 114], [30, 114]], // nave
+        [[30, 64], [56, 46], [82, 64]], // nave roof
+        circle(56, 57, 4, 16), // rose window
+        // arched door
+        [[49, 114], [49, 90], ...arc(49, 63, 90, -7), [63, 90], [63, 114]],
+        [[8, 114], [90, 114]], // ground
+      ],
+    },
+    // Miffy — ears down into the face
+    {
+      w: 100,
+      h: 124,
+      flow: [0, 1],
+      strokes: [
+        ellipse(38, 32, 8, 26, -0.12), // left ear
+        ellipse(62, 32, 8, 26, 0.12), // right ear
+        circle(50, 74, 28, 56), // head
+        circle(41, 70, 2, 10), // left eye
+        circle(59, 70, 2, 10), // right eye
+        [[47, 82], [53, 88]], // mouth x
+        [[53, 82], [47, 88]],
+      ],
+    },
+  ];
+
+  function initScribble(canvas: HTMLCanvasElement) {
+    if ((canvas as any)._scribbleBooted) return;
+    (canvas as any)._scribbleBooted = true;
+
+    const ctx = canvas.getContext("2d")!;
+    const reduce =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const INK = canvas.dataset.ink || "35,32,28";
+    const PIX = canvas.dataset.pixel || "200,100,58";
+    const GRID = parseInt(canvas.dataset.grid || "6", 10);
+
+    const LINE_A = 0.55; // graphite line opacity
+    const LW = 1.6; // line width
+    const PIX_A = 0.92; // pixel-block opacity
+    const R = 96; // pointer pixelation radius
+    const STEP = 5; // resample spacing (px)
+    const DURATION = 2400; // draw-on time (ms)
+
+    let W = 0,
+      H = 0,
+      dpr = 1;
+    let idx = Math.floor(Math.random() * DRAWINGS.length); // alternate on load
+    let samples: Pt[][] = [];
+    let total = 0;
+    let start = performance.now();
+    const m = { x: -999, y: -999, on: false };
+
+    function resample(pts: number[][]): number[][] {
+      if (pts.length < 2) return pts;
+      const out: number[][] = [pts[0].slice()];
+      let prev = pts[0];
+      let acc = 0;
+      for (let i = 1; i < pts.length; i++) {
+        let cur = pts[i];
+        let dx = cur[0] - prev[0],
+          dy = cur[1] - prev[1];
+        let len = Math.hypot(dx, dy);
+        while (acc + len >= STEP) {
+          const t = (STEP - acc) / len;
+          const nx = prev[0] + dx * t,
+            ny = prev[1] + dy * t;
+          out.push([nx, ny]);
+          prev = [nx, ny];
+          dx = cur[0] - prev[0];
+          dy = cur[1] - prev[1];
+          len = Math.hypot(dx, dy);
+          acc = 0;
+        }
+        acc += len;
+        prev = cur;
+      }
+      return out;
+    }
+
+    // fit the active drawing to the canvas and build pixel-able samples
+    function build() {
+      const d = DRAWINGS[idx];
+      // copy lives bottom-left, so keep the figure out of its way:
+      // right side on wide screens, upper-centre where copy drops to the bottom
+      const wide = W > 860;
+      let scale = Math.min(H * (wide ? 0.5 : 0.4), wide ? 430 : 340) / d.h;
+      const maxW = (wide ? 0.42 : 0.72) * W;
+      if (d.w * scale > maxW) scale = maxW / d.w;
+      const dw = d.w * scale,
+        dh = d.h * scale;
+      const ox = (wide ? W * 0.7 : W * 0.5) - dw / 2;
+      const oy = (wide ? H * 0.42 : H * 0.3) - dh / 2;
+      const jit = () => (Math.random() - 0.5) * 1.3; // hand-drawn wobble
+
+      samples = [];
+      const all: Pt[] = [];
+      for (const stroke of d.strokes) {
+        const screen = stroke.map(([x, y]) => [ox + x * scale, oy + y * scale]);
+        const rs = resample(screen);
+        const pts: Pt[] = rs.map(([x, y]) => ({
+          x: x + jit(),
+          y: y + jit(),
+          q: 0,
+          t: 0,
+        }));
+        if (pts.length) {
+          samples.push(pts);
+          for (const pt of pts) all.push(pt);
+        }
+      }
+      total = all.length;
+
+      // the figure fills in along its flow direction: project each point
+      // onto [fx,fy], normalise to 0..1, that's when it reveals. a little
+      // jitter softens the edge so it scribbles in rather than wipes.
+      const fx = d.flow ? d.flow[0] : 0.35;
+      const fy = d.flow ? d.flow[1] : 1;
+      let mn = Infinity,
+        mx = -Infinity;
+      for (const pt of all) {
+        pt.t = pt.x * fx + pt.y * fy;
+        if (pt.t < mn) mn = pt.t;
+        if (pt.t > mx) mx = pt.t;
+      }
+      const span = mx - mn || 1;
+      for (const pt of all) {
+        pt.t = (pt.t - mn) / span + (Math.random() - 0.5) * 0.06;
+        if (pt.t < 0) pt.t = 0;
+        if (pt.t > 1) pt.t = 1;
+      }
+    }
+
+    function size() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = canvas.getBoundingClientRect();
+      W = r.width;
+      H = r.height;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      build();
+    }
+    size();
+    window.addEventListener("resize", size);
+
+    function moveFromEvent(e: PointerEvent) {
+      const r = canvas.getBoundingClientRect();
+      m.x = e.clientX - r.left;
+      m.y = e.clientY - r.top;
+      m.on = true;
+    }
+    canvas.addEventListener("pointermove", moveFromEvent);
+    canvas.addEventListener("pointerleave", () => (m.on = false));
+    // click / tap → redraw the next subject
+    canvas.addEventListener("pointerdown", () => {
+      idx = (idx + 1) % DRAWINGS.length;
+      build();
+      start = performance.now();
+      if (reduce) draw(1); // no loop under reduced motion — redraw at once
+    });
+
+    const EDGE = 0.14; // softness of the moving reveal front
+    function draw(p: number) {
+      // push past 1 so points at t≈1 still fully reveal at p=1
+      const pp = p * (1 + EDGE);
+      const revAt = (t: number) => {
+        const r = (pp - t) / EDGE;
+        return r < 0 ? 0 : r > 1 ? 1 : r;
+      };
+      ctx.clearRect(0, 0, W, H);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = LW;
+
+      // ease each point toward / away from "pixel" based on the pointer
+      if (!reduce) {
+        for (const stroke of samples) {
+          for (const pt of stroke) {
+            let target = 0;
+            if (m.on) {
+              const d = Math.hypot(m.x - pt.x, m.y - pt.y);
+              if (d < R) target = 1;
+            }
+            pt.q += (target - pt.q) * 0.18;
+          }
+        }
+      }
+
+      // the graphite line — faded in along the reveal front, skipped
+      // locally where it has become pixels
+      for (const stroke of samples) {
+        for (let i = 0; i < stroke.length - 1; i++) {
+          const a = stroke[i],
+            b = stroke[i + 1];
+          const rev = Math.min(revAt(a.t), revAt(b.t));
+          if (rev <= 0) continue;
+          const qm = Math.max(a.q, b.q);
+          const alpha = LINE_A * (1 - qm) * rev;
+          if (alpha > 0.01) {
+            ctx.strokeStyle = `rgba(${INK},${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // the pixels — snapped to the grid, in the warm screen mark
+      for (const stroke of samples) {
+        for (const pt of stroke) {
+          const rev = revAt(pt.t);
+          if (rev <= 0 || pt.q < 0.03) continue;
+          const gx = Math.floor(pt.x / GRID) * GRID;
+          const gy = Math.floor(pt.y / GRID) * GRID;
+          ctx.fillStyle = `rgba(${PIX},${(PIX_A * pt.q * rev).toFixed(3)})`;
+          ctx.fillRect(gx, gy, GRID - 1, GRID - 1);
+        }
+      }
+    }
+
+    function frame() {
+      const p = Math.min((performance.now() - start) / DURATION, 1);
+      draw(p);
+      requestAnimationFrame(frame);
+    }
+
+    if (reduce) draw(1);
+    else requestAnimationFrame(frame);
+  }
+
+  function boot() {
+    document
+      .querySelectorAll<HTMLCanvasElement>("[data-scribble]")
+      .forEach(initScribble);
+  }
+  boot();
+  document.addEventListener("astro:page-load", boot);
+</script>

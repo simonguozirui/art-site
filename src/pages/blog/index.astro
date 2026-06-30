@@ -1,0 +1,144 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../../layouts/Base.astro";
+
+const posts = (await getCollection("writing")).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+const fmt = (d: Date) =>
+  d.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+---
+
+<Base title="Blog — simon.scribbles" current="blog">
+  <main class="blog">
+    <h1 class="thesis">Field notes</h1>
+    <p class="note num">still adding — more notes on the way</p>
+    <ul class="list">
+      {
+        posts.map((post) => (
+          <li>
+            <a href={`/blog/${post.id}`}>
+              <span class="thumb">
+                {post.data.cover ? (
+                  <img src={post.data.cover} alt="" loading="lazy" />
+                ) : (
+                  <span class="thumb-empty" aria-hidden="true" />
+                )}
+              </span>
+              <span class="text">
+                <span class="date num">
+                  {fmt(post.data.date)}
+                  {post.data.location && <span class="loc"> · {post.data.location}</span>}
+                  {post.data.draft && <span class="wip"> · in progress</span>}
+                </span>
+                <span class="t">{post.data.title}</span>
+                <span class="s">{post.data.summary}</span>
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </main>
+</Base>
+
+<style>
+  .blog {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: clamp(120px, 20vh, 200px) var(--edge) 100px;
+  }
+  .note {
+    margin: 14px 0 0;
+    color: var(--color-ink-faint);
+  }
+  .list {
+    list-style: none;
+    margin: 32px 0 0;
+    padding: 0;
+  }
+  .loc {
+    color: var(--color-ink-faint);
+  }
+  .wip {
+    color: var(--color-ink-faint);
+    font-style: italic;
+  }
+  .list li {
+    border-top: 0.5px solid var(--color-hair);
+  }
+  .list a {
+    display: grid;
+    grid-template-columns: 132px 1fr;
+    gap: 22px;
+    padding: 24px 0;
+    text-decoration: none;
+    color: inherit;
+    align-items: start;
+  }
+  .thumb {
+    display: block;
+    aspect-ratio: 4 / 3;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 3px;
+    overflow: hidden;
+    transition: border-color 0.2s ease;
+  }
+  .list a:hover .thumb {
+    border-color: var(--color-ink-faint);
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* a quiet pinned-paper square when there's no image yet */
+  .thumb-empty {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background:
+      repeating-linear-gradient(
+        -45deg,
+        var(--color-paper) 0,
+        var(--color-paper) 6px,
+        var(--color-paper-deep) 6px,
+        var(--color-paper-deep) 7px
+      );
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .date {
+    color: var(--color-ink-faint);
+  }
+  .t {
+    font-family: var(--font-voice);
+    font-size: 20px;
+  }
+  .s {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--color-ink-soft);
+  }
+  .list a:hover .t {
+    color: var(--color-pixel);
+  }
+  @media (max-width: 600px) {
+    .list a {
+      grid-template-columns: 92px 1fr;
+      gap: 16px;
+    }
+    .t {
+      font-size: 18px;
+    }
+  }
+</style>

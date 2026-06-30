@@ -1,0 +1,251 @@
+---
+import { getCollection, render } from "astro:content";
+import Base from "../../layouts/Base.astro";
+
+// small things that aren't projects. ordered, then rendered so "toy" bits
+// can drop their live mdx body straight into the grid cell.
+const bits = (await getCollection("bits")).sort(
+  (a, b) => a.data.order - b.data.order
+);
+const cells = await Promise.all(
+  bits.map(async (b) => ({ ...b, Content: (await render(b)).Content }))
+);
+
+const fmt = (d?: Date) =>
+  d
+    ? d.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      })
+    : "";
+---
+
+<Base title="Bits — simon.scribbles" current="bits">
+  <main class="bits">
+    <header class="head">
+      <h1 class="thesis">Bits</h1>
+      <p class="note">
+        Small things that aren't projects — sketches, pottery, half-thoughts,
+        little toys. Hover a cell to hear what it is.
+      </p>
+    </header>
+
+    <ul class="grid">
+      {
+        cells.map((b) => {
+          const Tag = b.data.link ? "a" : "div";
+          const props = b.data.link
+            ? { href: b.data.link, target: "_blank", rel: "noopener" }
+            : {};
+          return (
+            <li class:list={["cell", `span-${b.data.span}`, `kind-${b.data.kind}`]}>
+              <Tag class="card" {...props}>
+                {b.data.kind === "toy" ? (
+                  <div class="media toy">
+                    <b.Content />
+                  </div>
+                ) : b.data.video ? (
+                  <div class="media">
+                    <video
+                      src={b.data.video}
+                      autoplay
+                      loop
+                      muted
+                      playsinline
+                    />
+                  </div>
+                ) : b.data.image ? (
+                  <div class="media">
+                    <img src={b.data.image} alt={b.data.title} loading="lazy" />
+                  </div>
+                ) : (
+                  /* text-only note: the quote is the face of the card */
+                  <div class="media note-face">
+                    <p class="quote">{b.data.blurb}</p>
+                  </div>
+                )}
+
+                {/* one full-cell grey wash that fades in on hover */}
+                <div class="overlay">
+                  <div class="overlay-text">
+                    <span class="kind num">{b.data.kind}</span>
+                    <h2>{b.data.title}</h2>
+                    <p class="blurb">{b.data.blurb}</p>
+                    {b.data.date && <span class="date num">{fmt(b.data.date)}</span>}
+                  </div>
+                </div>
+              </Tag>
+            </li>
+          );
+        })
+      }
+    </ul>
+  </main>
+</Base>
+
+<style>
+  .bits {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: clamp(120px, 18vh, 190px) var(--edge) 110px;
+  }
+  .head {
+    max-width: 560px;
+    margin: 0 0 clamp(36px, 6vh, 64px);
+  }
+  .note {
+    margin: 14px 0 0;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--color-ink-soft);
+  }
+
+  /* the grid: a base cell, with some bits spanning wider / taller / both */
+  .grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    grid-auto-rows: 190px;
+    grid-auto-flow: dense;
+    gap: clamp(10px, 1.2vw, 16px);
+  }
+  .span-wide { grid-column: span 2; }
+  .span-tall { grid-row: span 2; }
+  .span-big  { grid-column: span 2; grid-row: span 2; }
+
+  .cell {
+    position: relative;
+  }
+  .card {
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 4px;
+    background: #fff;
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 0.25s ease, transform 0.25s ease,
+      box-shadow 0.25s ease;
+  }
+  .card:hover {
+    border-color: var(--color-ink-faint);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 28px -16px rgba(35, 32, 28, 0.4);
+  }
+
+  .media {
+    position: absolute;
+    inset: 0;
+  }
+  .media img,
+  .media video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .media.toy {
+    background:
+      repeating-linear-gradient(
+        -45deg,
+        var(--color-paper) 0,
+        var(--color-paper) 6px,
+        var(--color-paper-deep) 6px,
+        var(--color-paper-deep) 7px
+      );
+  }
+
+  /* text-only note: paper square, blurb set in the thesis voice */
+  .note-face {
+    display: flex;
+    align-items: center;
+    padding: 22px;
+    background: var(--color-paper);
+  }
+  .note-face .quote {
+    margin: 0;
+    font-family: var(--font-voice);
+    font-style: italic;
+    font-size: clamp(15px, 1.4vw, 19px);
+    line-height: 1.4;
+    color: var(--color-ink);
+  }
+
+  /* hover: the whole cell washes to grey, text reads on top — appears at
+     full strength (opacity), not a partial slide */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    padding: 16px;
+    background: linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--color-ink) 82%, transparent),
+      color-mix(in srgb, var(--color-ink) 94%, transparent)
+    );
+    opacity: 0;
+    transition: opacity 0.22s ease;
+  }
+  .card:hover .overlay,
+  .card:focus-visible .overlay {
+    opacity: 1;
+  }
+  .overlay-text {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .overlay .kind {
+    color: var(--color-pixel);
+    text-transform: lowercase;
+  }
+  .overlay h2 {
+    margin: 2px 0 0;
+    font-family: var(--font-voice);
+    font-weight: 400;
+    font-size: 19px;
+    line-height: 1.2;
+    color: var(--color-paper);
+  }
+  .overlay .blurb {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--color-paper) 80%, transparent);
+  }
+  .overlay .date {
+    margin: 2px 0 0;
+    color: color-mix(in srgb, var(--color-paper) 60%, transparent);
+  }
+
+  /* touch / no-hover: keep the wash off so the face stays readable */
+  @media (hover: none) {
+    .overlay {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card:hover {
+      transform: none;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+      grid-auto-rows: 46vw;
+    }
+    /* on a 2-col phone layout, never let a cell exceed the row */
+    .span-wide,
+    .span-big {
+      grid-column: span 2;
+    }
+  }
+</style>

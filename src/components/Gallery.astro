@@ -1,0 +1,99 @@
+---
+/*
+  Gallery.astro — compose a row/grid of images inside an article body.
+  Use inside .mdx posts:
+
+    import Gallery from "../../components/Gallery.astro";
+
+    <Gallery cols={4} images={[
+      { src: "/a.jpg", alt: "" },
+      { src: "/b.jpg", caption: "Florence" },
+      { src: "/c.jpg" },
+      { src: "/d.jpg" },
+    ]} />
+
+  - `cols`  — images per row (default 3). Collapses to 2 on narrow screens.
+  - `wide`  — break out wider than the text column (default true; rows want room).
+  - `ratio` — crop each cell, e.g. "1/1" (default), "4/5", "3/2". Pass "auto"
+              to keep each image's natural shape (no crop).
+*/
+interface Img {
+  src: string;
+  alt?: string;
+  caption?: string;
+}
+interface Props {
+  images: Img[];
+  cols?: number;
+  wide?: boolean;
+  ratio?: string;
+  gap?: string;
+}
+const {
+  images = [],
+  cols = 3,
+  wide = true,
+  ratio = "1/1",
+  gap = "12px",
+} = Astro.props;
+const cellRatio = ratio === "auto" ? "auto" : ratio;
+---
+
+<div
+  class:list={["gallery", { wide }]}
+  style={`--cols:${cols}; --gap:${gap}; --ratio:${cellRatio};`}
+>
+  {
+    images.map((im) => (
+      <figure class="cell">
+        <img
+          src={im.src}
+          alt={im.alt ?? ""}
+          loading="lazy"
+          class:list={[{ crop: ratio !== "auto" }]}
+        />
+        {im.caption && <figcaption>{im.caption}</figcaption>}
+      </figure>
+    ))
+  }
+</div>
+
+<style>
+  .gallery {
+    margin: 40px 0;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), 1fr);
+    gap: var(--gap);
+  }
+  .cell {
+    margin: 0;
+  }
+  .cell img {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 3px;
+  }
+  .cell img.crop {
+    aspect-ratio: var(--ratio);
+    object-fit: cover;
+  }
+  figcaption {
+    margin-top: 7px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--color-ink-faint);
+  }
+  /* break out of the narrow text column, centred on the page */
+  .gallery.wide {
+    width: min(1040px, calc(100vw - 2 * var(--edge)));
+    margin-inline: calc(50% - min(1040px, calc(100vw - 2 * var(--edge))) / 2);
+  }
+  @media (max-width: 640px) {
+    .gallery {
+      grid-template-columns: repeat(min(2, var(--cols)), 1fr);
+    }
+  }
+</style>

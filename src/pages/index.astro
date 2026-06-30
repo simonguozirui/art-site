@@ -1,0 +1,348 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../layouts/Base.astro";
+import ScribbleField from "../components/ScribbleField.astro";
+import Typewriter from "../components/Typewriter.astro";
+
+const projects = (await getCollection("projects")).sort(
+  (a, b) => a.data.order - b.data.order
+);
+const pad = (n: number) => String(n).padStart(2, "0");
+const year = new Date().getFullYear();
+
+// sections for the side progress rail: one tick per project (no intro)
+const sections = projects.map((p, i) => ({
+  id: `piece-${i + 1}`,
+  label: p.data.title,
+}));
+---
+
+<Base title="simon.scribbles — line & system" current="work">
+  <!-- Hero: the living substrate. The one bold thing. -->
+  <section class="hero" id="top">
+    <div class="hero-field" aria-hidden="true">
+      <ScribbleField />
+    </div>
+    <div class="hero-copy">
+      <p class="hello">Hi, I'm Simon.<br />It all starts with a few scribbles.</p>
+      <Typewriter
+        prefix="Continuously evolving"
+        words={["sketches", "paintings", "code", "installations", "experiences"]}
+      />
+      <p class="lede">
+        Between bits and bytes.<br />
+        From concepts to systems.
+      </p>
+    </div>
+    <a class="scroll-cue" href="#work" aria-label="Scroll to work">
+      <span class="num">scroll</span>
+      <span aria-hidden="true">↓</span>
+    </a>
+  </section>
+
+  <!-- Work: one project per viewport, scrolled like a hall. -->
+  <div id="work">
+    {
+      projects.map((p, i) => (
+        <section class="piece reveal" id={`piece-${i + 1}`} data-rail-section>
+          <a class="piece-link" href={`/projects/${p.id}`}>
+            <figure class="stage">
+              {p.data.cover ? (
+                <img src={p.data.cover} alt={p.data.title} loading="lazy" />
+              ) : (
+                <div class="stage-empty">
+                  <span class="num">{pad(i + 1)}</span>
+                  <span>line drawing — pinned here</span>
+                </div>
+              )}
+            </figure>
+            <div class="piece-meta">
+              <div class="piece-head">
+                <span class="num">{pad(i + 1)}</span>
+                <h2>{p.data.title}</h2>
+                <p class="cap">{p.data.caption}</p>
+              </div>
+              <div class="facts">
+                <span>{p.data.year}</span>
+                {p.data.role && <span>{p.data.role}</span>}
+                {p.data.venue && <span>{p.data.venue}</span>}
+              </div>
+            </div>
+          </a>
+        </section>
+      ))
+    }
+  </div>
+
+  <!-- side progress rail: one tick per section, active tick lights up -->
+  <nav class="rail" aria-label="Jump to section">
+    {
+      sections.map((s) => (
+        <a class="rail-tick" href={`#${s.id}`} data-target={s.id} aria-label={s.label}>
+          <span class="tip">{s.label}</span>
+          <span class="bar" aria-hidden="true" />
+        </a>
+      ))
+    }
+  </nav>
+
+  <footer class="foot">
+    <span class="num">simon.scribbles</span>
+    <span>© {year}</span>
+  </footer>
+</Base>
+
+<script>
+  // light up the rail tick for whichever section is most in view
+  function wireRail() {
+    const ticks = document.querySelectorAll<HTMLElement>(".rail-tick");
+    const sections = document.querySelectorAll<HTMLElement>("[data-rail-section]");
+    if (!("IntersectionObserver" in window) || ticks.length === 0) return;
+
+    const tickFor = new Map<string, HTMLElement>();
+    ticks.forEach((t) => tickFor.set(t.dataset.target || "", t));
+    const ratios = new Map<string, number>();
+
+    const setActive = (id: string) => {
+      ticks.forEach((t) => {
+        const on = t.dataset.target === id;
+        t.classList.toggle("is-active", on);
+        if (on) t.setAttribute("aria-current", "true");
+        else t.removeAttribute("aria-current");
+      });
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) ratios.set(e.target.id, e.intersectionRatio);
+        let best = "",
+          bestR = -1;
+        ratios.forEach((r, id) => {
+          if (r > bestR) {
+            bestR = r;
+            best = id;
+          }
+        });
+        if (best) setActive(best);
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] }
+    );
+    sections.forEach((s) => io.observe(s));
+  }
+  wireRail();
+  document.addEventListener("astro:page-load", wireRail);
+</script>
+
+<style>
+  /* ── Hero ─────────────────────────────────────────────── */
+  .hero {
+    position: relative;
+    min-height: 100svh;
+    overflow: hidden;
+  }
+  .hero-field {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+  .hero-copy {
+    position: absolute;
+    /* align to the same centered column the work below uses, so the page
+       shares one left edge instead of pinning to the screen corner */
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(1140px, calc(100% - 2 * var(--edge)));
+    bottom: clamp(96px, 14vh, 150px);
+    z-index: 1;
+    pointer-events: none; /* let touches fall through to the field */
+  }
+  .hello {
+    font-family: var(--font-voice);
+    font-size: clamp(16px, 2vw, 20px);
+    line-height: 1.5;
+    color: var(--color-ink-soft);
+    margin: 0 0 18px;
+  }
+  .lede {
+    font-family: var(--font-voice);
+    font-size: clamp(17px, 2.2vw, 22px);
+    line-height: 1.45;
+    color: var(--color-ink-soft);
+    max-width: 520px;
+    margin: 20px 0 0;
+  }
+  .scroll-cue {
+    position: absolute;
+    /* line up with the hero copy / work column's left edge */
+    left: max(var(--edge), calc((100% - 1140px) / 2));
+    bottom: 32px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    color: var(--color-ink-faint);
+    font-size: 12px;
+  }
+
+  /* ── A piece, full viewport ───────────────────────────── */
+  .piece {
+    display: flex;
+    align-items: center;
+    padding: clamp(56px, 9vh, 104px) var(--edge);
+    border-top: 0.5px solid var(--color-hair);
+  }
+  /* a little air before the first piece, since the hero owns the screen above */
+  #work .piece:first-child {
+    padding-top: clamp(72px, 12vh, 140px);
+  }
+  .piece-link {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: clamp(32px, 4vw, 64px);
+    align-items: center;
+    width: 100%;
+    max-width: 1140px;
+    margin: 0 auto;
+    text-decoration: none;
+    color: inherit;
+  }
+  .stage {
+    margin: 0;
+    aspect-ratio: 3 / 2;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.25s ease;
+  }
+  .piece-link:hover .stage {
+    border-color: var(--color-ink-faint);
+  }
+  .stage img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .stage-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-ink-faint);
+  }
+  .piece-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+  }
+  .piece-head {
+    max-width: 360px;
+  }
+  .piece-head h2 {
+    font-family: var(--font-voice);
+    font-weight: 400;
+    font-size: clamp(22px, 3vw, 30px);
+    margin: 4px 0 0;
+  }
+  .piece-head .cap {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--color-ink-soft);
+    margin: 8px 0 0;
+  }
+  .facts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-ink-faint);
+    line-height: 1.7;
+  }
+
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 28px var(--edge);
+    border-top: 0.5px solid var(--color-hair);
+    font-size: 12px;
+    color: var(--color-ink-faint);
+  }
+
+  /* ── Side progress rail ───────────────────────────────── */
+  .rail {
+    position: fixed;
+    right: clamp(16px, 2.2vw, 30px);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .rail-tick {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    text-decoration: none;
+  }
+  .rail-tick .bar {
+    display: block;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-hair);
+    transition: background 0.25s ease, width 0.25s ease;
+  }
+  .rail-tick:hover .bar {
+    background: var(--color-ink-faint);
+    width: 22px;
+  }
+  .rail-tick.is-active .bar {
+    background: var(--color-pixel);
+    width: 26px;
+  }
+  .rail-tick .tip {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    color: var(--color-ink-soft);
+    white-space: nowrap;
+    max-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateX(4px);
+    transition: opacity 0.2s ease, transform 0.2s ease, max-width 0.25s ease;
+  }
+  /* label only reveals on hover — keeps the rail slim and clear of content */
+  .rail-tick:hover .tip {
+    max-width: 200px;
+    opacity: 1;
+    transform: none;
+  }
+
+  @media (max-width: 880px) {
+    .rail {
+      display: none;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .piece-link {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    .stage {
+      aspect-ratio: 4 / 5;
+    }
+  }
+</style>

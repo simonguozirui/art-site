@@ -1,0 +1,184 @@
+---
+/*
+  LineField.astro — the living substrate.
+  An agent-based field that drifts on its own (the system, evolving)
+  and quantizes into pixels where a pointer touches it (hand meets
+  screen). Carried from the original line-system.js. Respects
+  prefers-reduced-motion: renders a single still field, no loop.
+
+  Used as the Work-page hero only — not behind every page.
+*/
+interface Props {
+  density?: number;
+  grid?: number;
+  calm?: number;
+  ink?: string;     // "r,g,b"
+  ground?: string;  // "r,g,b" — should match --color-paper
+  wash?: number;
+  class?: string;
+}
+const {
+  density = 34,
+  grid = 5,
+  calm = 0.16,
+  ink = "35,32,28",
+  ground = "236,234,227",
+  wash = 0.045,
+  class: className = "",
+} = Astro.props;
+---
+
+<canvas
+  class:list={["line-field", className]}
+  data-line-system
+  data-density={density}
+  data-grid={grid}
+  data-calm={calm}
+  data-ink={ink}
+  data-ground={ground}
+  data-wash={wash}
+  aria-hidden="true"></canvas>
+
+<style>
+  .line-field {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+
+<script>
+  function initLineField(canvas: HTMLCanvasElement) {
+    if ((canvas as any)._lineBooted) return;
+    (canvas as any)._lineBooted = true;
+
+    const ctx = canvas.getContext("2d")!;
+    let W = 0, H = 0, dpr = 1;
+    const reduce =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const DENSITY = parseInt(canvas.dataset.density || "26", 10);
+    const GRID = parseInt(canvas.dataset.grid || "5", 10);
+    const CALM = parseFloat(canvas.dataset.calm || "0.16");
+    const INK = canvas.dataset.ink || "35,32,28";
+    const washA = parseFloat(canvas.dataset.wash || "0.045");
+    const washRGB = canvas.dataset.ground || "236,234,227";
+
+    function size() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = canvas.getBoundingClientRect();
+      W = r.width; H = r.height;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    size();
+    window.addEventListener("resize", size);
+
+    const m = { x: -999, y: -999, on: false };
+    function moveFromEvent(e: PointerEvent | TouchEvent) {
+      const r = canvas.getBoundingClientRect();
+      const pt = "touches" in e ? e.touches[0] : e;
+      m.x = pt.clientX - r.left; m.y = pt.clientY - r.top; m.on = true;
+    }
+    canvas.addEventListener("pointermove", moveFromEvent as EventListener);
+    canvas.addEventListener("pointerleave", () => { m.on = false; });
+    canvas.addEventListener("touchmove", moveFromEvent as EventListener, { passive: true });
+
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+    const agents: any[] = [];
+    for (let i = 0; i < DENSITY; i++) {
+      const p: any = {
+        x: rnd(0, W), y: rnd(0, H),
+        a: rnd(0, Math.PI * 2),
+        sp: rnd(0.3, 0.8),
+        jit: rnd(0.04, 0.1),
+        px: 0, py: 0,
+      };
+      p.px = p.x; p.py = p.y;
+      agents.push(p);
+    }
+
+    function plotPixel(x: number, y: number, alpha: number) {
+      const gx = Math.floor(x / GRID) * GRID;
+      const gy = Math.floor(y / GRID) * GRID;
+      ctx.fillStyle = "rgba(" + INK + "," + alpha + ")";
+      ctx.fillRect(gx, gy, GRID - 1, GRID - 1);
+    }
+
+    // paper wash: lay a translucent paper veil each frame so strokes
+    // fade into trails — the drift reads as line, and the field slowly
+    // forgets itself (keeps evolving).
+    function frame() {
+      ctx.fillStyle = "rgba(" + washRGB + "," + washA + ")";
+      ctx.fillRect(0, 0, W, H);
+      ctx.lineCap = "round";
+      for (const p of agents) {
+        p.px = p.x; p.py = p.y;
+        p.a += Math.sin((p.x + p.y) * 0.005 + p.a) * 0.05 + rnd(-p.jit, p.jit);
+
+        let spd = p.sp, near = false, f = 0;
+        if (m.on) {
+          const dx = m.x - p.x, dy = m.y - p.y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < 140) {
+            near = true; f = 1 - d / 140;
+            const ta = Math.atan2(dy, dx);
+            p.a += Math.sin(ta - p.a) * 0.15 * f; // drawn toward the touch
+            spd += f * 1.2;
+          }
+        }
+        p.x += Math.cos(p.a) * spd;
+        p.y += Math.sin(p.a) * spd;
+        if (p.x < 0) { p.x = 0; p.a = Math.PI - p.a; }
+        if (p.x > W) { p.x = W; p.a = Math.PI - p.a; }
+        if (p.y < 0) { p.y = 0; p.a = -p.a; }
+        if (p.y > H) { p.y = H; p.a = -p.a; }
+
+        if (near && f > 0.25) {
+          plotPixel(p.x, p.y, +(0.35 + f * 0.5).toFixed(3));
+        } else {
+          ctx.strokeStyle = "rgba(" + INK + "," + CALM + ")";
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(p.px, p.py);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }
+      }
+      if (!reduce) requestAnimationFrame(frame);
+    }
+
+    function stillField() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(" + INK + "," + CALM + ")";
+      ctx.lineWidth = 0.6;
+      for (const q of agents) {
+        ctx.beginPath();
+        ctx.moveTo(q.x, q.y);
+        for (let t = 0; t < 60; t++) {
+          q.a += Math.sin((q.x + q.y) * 0.005 + q.a) * 0.05;
+          q.x += Math.cos(q.a) * q.sp; q.y += Math.sin(q.a) * q.sp;
+          if (q.x < 0 || q.x > W) q.a = Math.PI - q.a;
+          if (q.y < 0 || q.y > H) q.a = -q.a;
+          ctx.lineTo(q.x, q.y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    if (reduce) stillField();
+    else requestAnimationFrame(frame);
+  }
+
+  function boot() {
+    document
+      .querySelectorAll<HTMLCanvasElement>("[data-line-system]")
+      .forEach(initLineField);
+  }
+  boot();
+  // re-boot after Astro View Transitions swap the DOM
+  document.addEventListener("astro:page-load", boot);
+</script>

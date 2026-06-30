@@ -1,0 +1,83 @@
+---
+// A tiny interactive bit: a field of dots that lean toward the cursor.
+// Lives as a component so its <script> stays raw (MDX would mis-parse JS).
+---
+
+<div class="toy-dots" data-toy>
+  <canvas></canvas>
+</div>
+
+<script>
+  // wire every dot-field on the page; re-run across Astro view transitions
+  function wireDotFields() {
+    document.querySelectorAll<HTMLElement>(".toy-dots[data-toy]").forEach((box) => {
+      if (box.dataset.wired) return;
+      box.dataset.wired = "1";
+      const canvas = box.querySelector("canvas") as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      let w = 0,
+        h = 0;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const mouse = { x: -999, y: -999 };
+
+      function resize() {
+        const r = box.getBoundingClientRect();
+        w = r.width;
+        h = r.height;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      new ResizeObserver(resize).observe(box);
+
+      box.addEventListener("pointermove", (e) => {
+        const r = box.getBoundingClientRect();
+        mouse.x = e.clientX - r.left;
+        mouse.y = e.clientY - r.top;
+      });
+      box.addEventListener("pointerleave", () => {
+        mouse.x = -999;
+        mouse.y = -999;
+      });
+
+      const gap = 22;
+      const ink = (getComputedStyle(box).getPropertyValue("--dot") || "#8c867c").trim();
+      function frame() {
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = ink;
+        for (let y = gap / 2; y < h; y += gap) {
+          for (let x = gap / 2; x < w; x += gap) {
+            const dx = mouse.x - x,
+              dy = mouse.y - y;
+            const d = Math.hypot(dx, dy) || 1;
+            const pull = Math.max(0, 1 - d / 120);
+            ctx.beginPath();
+            ctx.globalAlpha = 0.35 + pull * 0.65;
+            ctx.arc(x + (dx / d) * pull * 8, y + (dy / d) * pull * 8, 1.4 + pull * 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        requestAnimationFrame(frame);
+      }
+      frame();
+    });
+  }
+  wireDotFields();
+  document.addEventListener("astro:page-load", wireDotFields);
+</script>
+
+<style>
+  .toy-dots {
+    position: absolute;
+    inset: 0;
+    --dot: #8c867c;
+  }
+  .toy-dots canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>

@@ -1,0 +1,511 @@
+---
+/*
+  Postcards.astro — the "Drawn in passing" interactive browser.
+
+  A stack of postcards (one drawing per Italian city). The reader flips
+  left/right; a pin on a real map of Italy lights up for the current city,
+  and clicking a pin jumps to it. Everything reads in English or Italian via
+  the EN/IT toggle — no reload, no separate routes; the toggle just flips
+  which language spans show.
+
+  The map is a real outline of Italy (simplemaps.com, CC-attribution) read
+  from src/data/italy.svg at build time. Pins are projected from each card's
+  [lat, lng] with a Mercator transform calibrated to that file's coordinate
+  space, so they sit on the right cities.
+
+  Vanilla JS only (the site is intentionally React-free). Re-binds on
+  astro:page-load so it survives View Transitions. Laid out to fit one
+  viewport — no scrolling.
+*/
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { getCollection } from "astro:content";
+
+const cards = (await getCollection("postcards")).sort(
+  (a, b) => a.data.order - b.data.order
+);
+
+// real Italy outline, read at build — inject just the region paths.
+const svgRaw = fs.readFileSync(
+  fileURLToPath(new URL("../data/italy.svg", import.meta.url)),
+  "utf8"
+);
+const regions = svgRaw.match(/<g id="features">([\s\S]*?)<\/g>/)?.[1] ?? "";
+
+// Mercator transform fitted to italy.svg's 1000×1000 space (see git history
+// for the calibration). Maps [lat, lng] → pixel coords on the outline.
+const merc = (lat: number) =>
+  Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const project = (lat: number, lon: number) => ({
+  x: 56.8865 * lon - 219.8081,
+  y: -3410.6787 * merc(lat) + 3228.2428,
+});
+
+const pins = cards.map((c, i) => {
+  const [lat, lon] = c.data.coords;
+  return { ...project(lat, lon), city: c.data.city, index: i };
+});
+
+const pad = (n: number) => String(n).padStart(2, "0");
+---
+
+<section class="pc" data-pc data-lang="en">
+  <div class="pc-bar">
+    <a class="back" href="/">← <span class="en">all work</span><span class="it">tutti i lavori</span></a>
+    <div class="pc-titles">
+      <h1>
+        <span class="en">Drawn in passing</span><span class="it">Di passaggio</span>
+      </h1>
+      <p class="pc-sub">
+        <span class="en">A drawing for every new city in Italy — each one given away.</span>
+        <span class="it">Un disegno per ogni nuova città in Italia — ognuno regalato.</span>
+      </p>
+    </div>
+    <button class="lang" type="button" data-lang-toggle aria-label="Switch language">
+      <span class="seg is-on" data-lang-en>EN</span>
+      <span class="seg" data-lang-it>IT</span>
+    </button>
+  </div>
+
+  <div class="pc-grid">
+    <figure class="pc-stage">
+      {
+        cards.map((c, i) => (
+          <img
+            class:list={["slide", { "is-active": i === 0 }]}
+            data-slide={i}
+            src={c.data.image}
+            alt={`${c.data.city} — ${c.data.title_en}`}
+            loading={i === 0 ? "eager" : "lazy"}
+          />
+        ))
+      }
+      <button class="arrow prev" type="button" data-prev aria-label="Previous postcard">←</button>
+      <button class="arrow next" type="button" data-next aria-label="Next postcard">→</button>
+    </figure>
+
+    <aside class="pc-side">
+      <div class="pc-map">
+        <svg viewBox="0 0 1000 1000" role="img" aria-label="Map of Italy">
+          <defs>
+            <clipPath id="loupe-clip"><circle cx="855" cy="285" r="150"></circle></clipPath>
+          </defs>
+          <g id="italy-regions" class="regions" set:html={regions} />
+          {
+            pins.map((p) => (
+              <g class:list={["pin", { "is-active": p.index === 0 }]} data-pin={p.index}>
+                <circle class="halo" cx={p.x} cy={p.y} r="26"></circle>
+                <circle class="dot" cx={p.x} cy={p.y} r="8"></circle>
+                <text class="pin-label" x={p.x} y={p.y - 20}>{p.city}</text>
+              </g>
+            ))
+          }
+
+          {/* magnifier scope — a zoomed circle over the active city, like a game loupe */}
+          <g class="loupe" aria-hidden="true">
+            <circle class="loupe-bg" cx="855" cy="285" r="150"></circle>
+            <g clip-path="url(#loupe-clip)">
+              <g class="loupe-map" data-loupe-map set:html={regions} />
+              <line class="loupe-cross" x1="855" y1="155" x2="855" y2="415"></line>
+              <line class="loupe-cross" x1="725" y1="285" x2="985" y2="285"></line>
+              <circle class="loupe-dot" cx="855" cy="285" r="6"></circle>
+            </g>
+            <circle class="loupe-ring" cx="855" cy="285" r="150"></circle>
+          </g>
+        </svg>
+      </div>
+
+      <div class="pc-info">
+        {
+          cards.map((c, i) => (
+            <article class:list={["card", { "is-active": i === 0 }]} data-card={i}>
+              <span class="pc-city num">{c.data.city}</span>
+              <h2 class="pc-title">
+                <span class="en">{c.data.title_en}</span>
+                <span class="it">{c.data.title_it}</span>
+              </h2>
+              <p class="pc-material">
+                <span class="en">{c.data.material_en}</span>
+                <span class="it">{c.data.material_it}</span>
+              </p>
+              <p class="pc-desc">
+                <span class="en">{c.data.description_en}</span>
+                <span class="it">{c.data.description_it}</span>
+              </p>
+            </article>
+          ))
+        }
+        <span class="pc-count num" data-count>{pad(1)} / {pad(cards.length)}</span>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<style>
+  .pc {
+    height: 100svh;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 76px var(--edge) 28px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* top bar: back · title · language toggle, all on one compact row */
+  .pc-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .back {
+    font-size: 13px;
+    color: var(--color-ink-faint);
+    text-decoration: none;
+    justify-self: start;
+  }
+  .back:hover {
+    color: var(--color-ink);
+  }
+  .pc-titles {
+    text-align: center;
+  }
+  .pc-titles h1 {
+    font-family: var(--font-voice);
+    font-weight: 400;
+    font-size: clamp(20px, 2.6vw, 28px);
+    margin: 0;
+    line-height: 1.1;
+  }
+  .pc-sub {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--color-ink-soft);
+    margin: 4px 0 0;
+  }
+  .lang {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    justify-self: end;
+  }
+  .lang .seg {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--color-ink-faint);
+    padding: 3px 10px;
+    border-radius: 999px;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .lang .seg.is-on {
+    background: var(--color-pixel);
+    color: #fff;
+  }
+
+  /* main: postcard on the left, map + facts on the right */
+  .pc-grid {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: clamp(28px, 4vw, 64px);
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* the stage — a stack of postcards, sized by height so it never scrolls */
+  .pc-stage {
+    position: relative;
+    margin: 0;
+    height: 100%;
+    max-height: 76svh;
+    aspect-ratio: 4 / 5;
+    background: #fff;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 4px;
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .pc-stage .slide {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+  .pc-stage .slide.is-active {
+    opacity: 1;
+  }
+  .arrow {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 0.5px solid var(--color-hair);
+    border-radius: 999px;
+    background: rgba(236, 234, 227, 0.82);
+    backdrop-filter: blur(3px);
+    color: var(--color-ink);
+    font-size: 16px;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .arrow:hover {
+    border-color: var(--color-ink-faint);
+    background: var(--color-paper);
+  }
+  .arrow.prev { left: 12px; }
+  .arrow.next { right: 12px; }
+
+  /* right column: map above, facts below */
+  .pc-side {
+    flex: 0 1 380px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    max-height: 100%;
+  }
+  .pc-map {
+    flex: 0 0 auto;
+  }
+  .pc-map svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 46svh;
+    overflow: visible;
+  }
+  /* fill/stroke set on the group so injected paths (and the <use> clone in the
+     loupe, whose shadow content can't be reached by selectors) inherit them */
+  .regions,
+  .loupe-map {
+    fill: var(--color-paper-deep);
+    stroke: var(--color-hair);
+    stroke-linejoin: round;
+  }
+  .regions { stroke-width: 1; }
+  /* inside the scope: stronger borders + a light lens ground so the zoom reads */
+  .loupe-map {
+    fill: #d7d2c4; /* a touch darker than the map so land reads on the white lens */
+    stroke: var(--color-ink-faint);
+    stroke-width: 0.7;
+    transition: transform 0.45s ease; /* glide the scope between cities */
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loupe-map { transition: none; }
+  }
+
+  /* the magnifier scope */
+  .loupe-bg { fill: #fff; }
+  .loupe-ring {
+    fill: none;
+    stroke: var(--color-pixel);
+    stroke-width: 2.5;
+  }
+  .loupe-cross {
+    stroke: var(--color-ink-faint);
+    stroke-width: 0.8;
+    opacity: 0.3;
+  }
+  .loupe-dot {
+    fill: var(--color-pixel);
+    stroke: var(--color-paper);
+    stroke-width: 2;
+  }
+  .pin { cursor: pointer; }
+  .pin .halo {
+    fill: var(--color-pixel);
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scale(0.4);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  .pin .dot {
+    fill: var(--color-ink-faint);
+    stroke: var(--color-paper);
+    stroke-width: 2;
+    transition: fill 0.25s ease;
+  }
+  .pin:hover .dot { fill: var(--color-ink); }
+  .pin.is-active .dot { fill: var(--color-pixel); }
+  .pin.is-active .halo { opacity: 0.16; transform: scale(1); }
+  .pin-label {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    fill: var(--color-ink-soft);
+    text-anchor: middle;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .pin:hover .pin-label,
+  .pin.is-active .pin-label { opacity: 1; }
+
+  /* facts — one block per card, only the active one shown */
+  .pc-info {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .card { display: none; }
+  .card.is-active { display: block; }
+  .pc-city {
+    display: block;
+    color: var(--color-pixel);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .pc-title {
+    font-family: var(--font-voice);
+    font-weight: 400;
+    font-size: clamp(18px, 2.2vw, 23px);
+    margin: 4px 0 0;
+  }
+  .pc-material {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-ink-faint);
+    margin: 8px 0 0;
+  }
+  .pc-desc {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--color-ink-soft);
+    margin: 12px 0 0;
+  }
+  .pc-count {
+    display: block;
+    color: var(--color-ink-faint);
+    margin-top: 16px;
+  }
+
+  /* language gating */
+  .pc[data-lang="en"] :global(.it) { display: none; }
+  .pc[data-lang="it"] :global(.en) { display: none; }
+
+  @media (max-width: 820px) {
+    .pc {
+      height: auto;
+      min-height: 100svh;
+      overflow: visible;
+    }
+    .pc-grid {
+      flex-direction: column;
+    }
+    .pc-stage {
+      height: auto;
+      width: 100%;
+      max-width: 360px;
+    }
+    .pc-side {
+      flex: 1 1 auto;
+      width: 100%;
+      max-width: 360px;
+    }
+    .pc-map svg { max-height: none; }
+  }
+</style>
+
+<script>
+  function bootPostcards(root: HTMLElement) {
+    if ((root as any)._pcBooted) return;
+    (root as any)._pcBooted = true;
+
+    const slides = Array.from(root.querySelectorAll<HTMLElement>("[data-slide]"));
+    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-card]"));
+    const pins = Array.from(root.querySelectorAll<HTMLElement>("[data-pin]"));
+    const count = root.querySelector<HTMLElement>("[data-count]");
+    const n = slides.length;
+    if (n === 0) return;
+
+    let idx = 0;
+    const pad = (x: number) => String(x).padStart(2, "0");
+
+    // loupe: magnify the map around the active city's pin, centred in the scope
+    const loupeMap = root.querySelector<SVGGElement>("[data-loupe-map]");
+    const dots = pins.map((p) => p.querySelector("circle.dot"));
+    const LX = 855, LY = 285, Z = 3;
+    const updateLoupe = () => {
+      const d = dots[idx];
+      if (!loupeMap || !d) return;
+      const px = parseFloat(d.getAttribute("cx") || "0");
+      const py = parseFloat(d.getAttribute("cy") || "0");
+      loupeMap.setAttribute(
+        "transform",
+        `translate(${LX} ${LY}) scale(${Z}) translate(${-px} ${-py})`
+      );
+    };
+
+    const show = (next: number) => {
+      idx = (next + n) % n;
+      slides.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+      cards.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+      pins.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+      if (count) count.textContent = `${pad(idx + 1)} / ${pad(n)}`;
+      updateLoupe();
+    };
+
+    updateLoupe(); // initial render for the first card
+
+    root.querySelector("[data-prev]")?.addEventListener("click", () => show(idx - 1));
+    root.querySelector("[data-next]")?.addEventListener("click", () => show(idx + 1));
+    pins.forEach((p, i) => p.addEventListener("click", () => show(i)));
+
+    // keyboard arrows
+    const onKey = (e: KeyboardEvent) => {
+      if (!root.isConnected) {
+        document.removeEventListener("keydown", onKey);
+        return;
+      }
+      if (e.key === "ArrowLeft") show(idx - 1);
+      else if (e.key === "ArrowRight") show(idx + 1);
+    };
+    document.addEventListener("keydown", onKey);
+
+    // swipe on the stage
+    const stage = root.querySelector<HTMLElement>(".pc-stage");
+    let startX = 0;
+    stage?.addEventListener(
+      "touchstart",
+      (e) => (startX = e.changedTouches[0].clientX),
+      { passive: true }
+    );
+    stage?.addEventListener(
+      "touchend",
+      (e) => {
+        const dx = e.changedTouches[0].clientX - startX;
+        if (Math.abs(dx) > 40) show(dx < 0 ? idx + 1 : idx - 1);
+      },
+      { passive: true }
+    );
+
+    // language toggle
+    const toggle = root.querySelector<HTMLElement>("[data-lang-toggle]");
+    const segEn = root.querySelector<HTMLElement>("[data-lang-en]");
+    const segIt = root.querySelector<HTMLElement>("[data-lang-it]");
+    toggle?.addEventListener("click", () => {
+      const next = root.dataset.lang === "en" ? "it" : "en";
+      root.dataset.lang = next;
+      segEn?.classList.toggle("is-on", next === "en");
+      segIt?.classList.toggle("is-on", next === "it");
+    });
+  }
+
+  function boot() {
+    document.querySelectorAll<HTMLElement>("[data-pc]").forEach(bootPostcards);
+  }
+  boot();
+  document.addEventListener("astro:page-load", boot);
+</script>
